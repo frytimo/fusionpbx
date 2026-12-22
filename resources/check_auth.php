@@ -114,6 +114,23 @@
 			if (empty($settings->get('domain', 'template'))) {
 				$_SESSION["template_content"] = '';
 			}
+		//check rate limiting before attempting authentication
+			$rate_limiter = new rate_limiter($settings);
+			$username = $_REQUEST['username'] ?? '';
+			$remote_address = $_SERVER['REMOTE_ADDR'] ?? '';
+			$rate_limit_hit = $rate_limiter->check_limit($username, $remote_address);
+
+		//if rate limited, show error and exit
+			if ($rate_limit_hit) {
+				openlog('FusionPBX', LOG_NDELAY, LOG_AUTH);
+				syslog(LOG_WARNING, "[$remote_address] rate limited login attempt for ".$username);
+				closelog();
+
+				message::add($rate_limiter->message, 'negative');
+				$target_path = !empty($_REQUEST["path"]) ? $_REQUEST["path"] : $_SERVER["PHP_SELF"];
+				header("Location: ".PROJECT_PATH."/?path=".urlencode($target_path));
+				exit;
+			}
 
 		//validate the username and password
 			$auth = new authentication(['settings' => $settings]);
